@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Flip timer</title>
+<meta name="claude:search" content="A count-up flip clock timer. Choose your own GIF, photo or video as a looping background and type a line of text under the timer. Minimal, condensed numerals.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Jost:wght@300;400&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{background:#17191d;color:#f2f0eb;font-family:Jost,system-ui,sans-serif;font-weight:300;overflow:hidden}
+#bg img,#bg video{position:fixed;inset:0;width:100%;height:100%;object-fit:cover}
+#shade{position:fixed;inset:0;background:#000;opacity:.3}
+main{position:relative;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4vh}
+#clock{display:flex;gap:2.5vw;--w:min(27vw,300px)}
+.card{position:relative;width:var(--w);height:var(--w);font:calc(var(--w)*.82)/var(--w) 'Bebas Neue',Impact,sans-serif;text-align:center;perspective:900px;font-variant-numeric:tabular-nums}
+.half{position:absolute;left:0;width:100%;height:50%;overflow:hidden;background:#1c1d20;backface-visibility:hidden;-webkit-backface-visibility:hidden}
+.half span{display:block;height:var(--w)}
+.top{top:0;border-radius:12px 12px 0 0;border-bottom:1px solid #000}
+.bot{bottom:0;border-radius:0 0 12px 12px;background:#232428}
+.bot span{margin-top:calc(var(--w)/-2)}
+.flap{display:none;z-index:2;will-change:transform}
+.flap.top{transform-origin:50% 100%}
+.flap.bot{transform-origin:50% 0}
+.card::after{content:'';position:absolute;left:0;right:0;top:calc(50% - 1px);height:2px;background:#000;z-index:3}
+#line{width:90%;background:none;border:0;color:inherit;font:300 clamp(18px,3vw,30px) Jost,system-ui,sans-serif;text-align:center;letter-spacing:.04em;text-shadow:0 1px 8px #000a}
+nav{position:absolute;bottom:20px;display:flex;flex-wrap:wrap;justify-content:center;gap:10px;transition:opacity .4s}
+button,label{font:400 16px Jost,system-ui,sans-serif;color:inherit;background:#0008;border:1px solid #fff4;border-radius:99px;padding:11px 20px;cursor:pointer}
+input[type=file]{display:none}
+.idle nav{opacity:0;pointer-events:none}
+</style></head><body>
+<div id="bg"></div><div id="shade"></div>
+<main>
+<div id="clock" role="timer"></div>
+<input id="line" aria-label="Your line of text" placeholder="Tap to write your line" maxlength="80">
+<nav>
+<button id="go">Start</button><button id="reset">Reset</button>
+<label>Choose background<input id="file" type="file" accept="image/*,video/*"></label>
+<button id="dim">Dim background</button><button id="full">Full screen</button>
+</nav>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const get=k=>{try{return localStorage.getItem(k)}catch(e){return null}};
+const set=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
+let total=+get('total')||0, started=+get('started')||0, shown=[], lock;
+const half=(c,v)=>`<div class="half ${c}"><span>${v}</span></div>`;
+const cards=[0,1,2].map(()=>{const d=document.createElement('div');d.className='card';
+  d.innerHTML=half('top','')+half('bot','')+half('top flap','')+half('bot flap','');
+  $('clock').appendChild(d);
+  return {h:[...d.children],anims:[]};
+});
+const put=(el,v)=>el.firstChild.textContent=v;
+function flip(card,old,v){
+  const [top,bot,fTop,fBot]=card.h;
+  card.anims.forEach(a=>{a.onfinish=null;a.cancel()});card.anims=[];
+  if(old===undefined||!fTop.animate){card.h.forEach(el=>put(el,v));fTop.style.display=fBot.style.display='';return}
+  put(top,v);put(bot,old);put(fTop,old);put(fBot,v);
+  fTop.style.display=fBot.style.display='block';
+  const turn=d=>({transform:`perspective(900px) rotateX(${d}deg)`});
+  const a=fTop.animate([{...turn(0),filter:'brightness(1)'},{...turn(-90),filter:'brightness(.5)'}],{duration:300,easing:'ease-in',fill:'both'});
+  const b=fBot.animate([{...turn(90),filter:'brightness(1.6)'},{...turn(0),filter:'brightness(1)'}],{duration:300,delay:300,easing:'ease-out',fill:'both'});
+  card.anims=[a,b];
+  b.onfinish=()=>{put(bot,v);fTop.style.display=fBot.style.display='';a.cancel();b.cancel()};
+}
+function draw(){
+  const s=Math.floor((total+(started?Date.now()-started:0))/1000);
+  const parts=[Math.floor(s/3600),Math.floor(s/60)%60,s%60].map(n=>String(n).padStart(2,'0'));
+  parts.forEach((v,i)=>{
+    if(v!==shown[i])flip(cards[i],shown[i],v);
+  });
+  shown=parts;
+  $('go').textContent=started?'Pause':(total?'Resume':'Start');
+}
+async function awake(){try{if(started)lock=await navigator.wakeLock.request('screen');else if(lock)await lock.release()}catch(e){}}
+$('go').onclick=()=>{
+  if(started){total+=Date.now()-started;started=0}else started=Date.now();
+  set('total',total);set('started',started);draw();awake();poke();
+};
+$('reset').onclick=()=>{total=started=0;set('total',0);set('started',0);draw();awake()};
+$('line').value=get('line')||'';
+$('line').oninput=e=>set('line',e.target.value);
+
+let url;
+function show(blob){
+  if(url)URL.revokeObjectURL(url);
+  url=URL.createObjectURL(blob);
+  const v=blob.type.startsWith('video'), el=document.createElement(v?'video':'img');
+  if(v){el.muted=el.loop=el.autoplay=el.playsInline=true;el.setAttribute('playsinline','')}
+  el.alt='';el.src=url;$('bg').replaceChildren(el);
+  if(v)el.play().catch(()=>{});
+}
+function store(mode,fn){
+  return new Promise((ok,no)=>{
+    const r=indexedDB.open('flip',1);
+    r.onupgradeneeded=()=>r.result.createObjectStore('s');
+    r.onerror=no;
+    r.onsuccess=()=>{const t=r.result.transaction('s',mode),q=fn(t.objectStore('s'));t.oncomplete=()=>ok(q.result);t.onerror=t.onabort=no};
+  });
+}
+$('file').onchange=e=>{const f=e.target.files[0];if(!f)return;show(f);store('readwrite',s=>s.put(f,'bg')).catch(()=>{})};
+store('readonly',s=>s.get('bg')).then(b=>b&&show(b)).catch(()=>{});
+let dim=+(get('dim')??.3);
+const shade=()=>$('shade').style.opacity=dim;shade();
+$('dim').onclick=()=>{dim=dim>=.6?0:+(dim+.15).toFixed(2);shade();set('dim',dim)};
+if(!document.fullscreenEnabled&&!document.webkitFullscreenEnabled)$('full').hidden=true;
+$('full').onclick=()=>{const d=document,r=d.documentElement;
+  if(d.fullscreenElement||d.webkitFullscreenElement)(d.exitFullscreen||d.webkitExitFullscreen).call(d);
+  else (r.requestFullscreen||r.webkitRequestFullscreen).call(r)};
+let idle;
+function poke(){document.body.classList.remove('idle');clearTimeout(idle);idle=setTimeout(()=>started&&document.body.classList.add('idle'),4000)}
+addEventListener('pointerdown',poke);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){awake();const v=$('bg').querySelector('video');v&&v.play().catch(()=>{})}});
+draw();poke();setInterval(draw,200);
+</script></body></html>
